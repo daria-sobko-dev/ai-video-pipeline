@@ -1,0 +1,45 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Run tests inside the Docker image
+        run: docker build --target test -t media-api:test media-api
+
+      - name: Build the runtime image
+        run: docker build --target runtime -t media-api:latest media-api
+
+      - name: Check docker-compose.yml
+        run: docker compose config --quiet
+
+      - name: Start the container and make a demo video
+        run: |
+          docker run -d --name media-api -p 8000:8000 media-api:latest
+          for i in $(seq 1 30); do curl -sf http://localhost:8000/health && break; sleep 1; done
+          curl -sf -X POST http://localhost:8000/pipeline \
+            -H 'Content-Type: application/json' \
+            -d '{"topic": "Як працює AI Video Pipeline", "language": "uk", "scenes": 3}' | tee result.json
+          grep -q '"status":"done"' result.json
+          grep -q '"voice":{"provider":"silent"' result.json
+          JOB_ID=$(python3 -c "import json; print(json.load(open('result.json'))['id'])")
+          docker cp "media-api:/data/jobs/$JOB_ID/video.mp4" demo-video.mp4
+
+      - name: Upload the demo video (download it from the run page)
+        uses: actions/upload-artifact@v4
+        with:
+          name: demo-video
+          path: demo-video.mp4
+
+      - name: Validate the n8n workflow JSON
+        run: python3 -c "import json; w = json.load(open('n8n/workflows/video-pipeline.json')); assert w['nodes'] and w['connections']; print(len(w['nodes']), 'nodes')"
+
+      - name: Container logs
+        if: always()
+        run: docker logs media-api || true

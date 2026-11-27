@@ -1,0 +1,42 @@
+# AI Video Pipeline: n8n orchestrates, media-api does the AI and video work.
+# Start: cp .env.example .env && docker compose up -d --build
+
+services:
+  media-api:
+    build:
+      context: ./media-api
+      target: runtime
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATA_DIR: /data
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:8000}
+    volumes:
+      - media-data:/data
+    ports:
+      - "127.0.0.1:8000:8000"   # only reachable from this computer
+    restart: unless-stopped
+
+  n8n:
+    image: docker.n8n.io/n8nio/n8n:latest
+    environment:
+      GENERIC_TIMEZONE: Europe/Kyiv
+      N8N_SECURE_COOKIE: "false"            # plain http on localhost
+      N8N_BLOCK_ENV_ACCESS_IN_NODE: "false" # the workflow reads MEDIA_API_URL and MEDIA_API_TOKEN
+      MEDIA_API_URL: http://media-api:8000
+      MEDIA_API_TOKEN: ${MEDIA_API_TOKEN:-}
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
+    volumes:
+      - n8n-data:/home/node/.n8n
+      - ./n8n/workflows:/workflows:ro
+    ports:
+      - "127.0.0.1:5678:5678"
+    depends_on:
+      media-api:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  media-data:
+  n8n-data:

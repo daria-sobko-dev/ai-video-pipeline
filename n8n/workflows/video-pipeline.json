@@ -1,0 +1,329 @@
+{
+  "name": "AI Video Pipeline",
+  "nodes": [
+    {
+      "id": "2a60cc66-c219-47b5-9685-814ad548eab4",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "0560d2ec-8f26-41a2-9480-f8cdc77c1dd3",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "make-video",
+        "responseMode": "lastNode",
+        "responseData": "firstEntryJson",
+        "options": {}
+      }
+    },
+    {
+      "id": "1300321b-5f96-435c-9334-2d022be53231",
+      "name": "Form",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.6,
+      "position": [
+        0,
+        200
+      ],
+      "webhookId": "74db66fd-c808-414a-88aa-9a1c9ef52942",
+      "parameters": {
+        "formTitle": "Make a short video",
+        "formDescription": "Topic in, vertical video with voice-over and subtitles out.",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Topic",
+              "fieldName": "topic",
+              "placeholder": "Як AI змінює телебачення",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Language",
+              "fieldName": "language",
+              "fieldType": "dropdown",
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "uk"
+                  },
+                  {
+                    "option": "en"
+                  }
+                ]
+              },
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Number of scenes (2-8)",
+              "fieldName": "scenes",
+              "fieldType": "number",
+              "placeholder": "4"
+            }
+          ]
+        },
+        "responseMode": "lastNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "54d99699-11b5-49b2-99ad-d1f672f118de",
+      "name": "Build request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        100
+      ],
+      "parameters": {
+        "jsCode": "// The webhook sends JSON in body, the form sends fields at the top level.\nconst input = $json.body ?? $json;\nconst scenes = Math.min(8, Math.max(2, Number(input.scenes) || 4));\nreturn [{ json: {\n  topic: String(input.topic ?? '').trim(),\n  language: input.language === 'en' ? 'en' : 'uk',\n  scenes,\n  format: input.format === 'horizontal' ? 'horizontal' : 'vertical',\n  ...(input.style ? { style: String(input.style) } : {}),\n} }];"
+      }
+    },
+    {
+      "id": "f764d0b1-e740-4c17-9c6e-143f7e2f99ac",
+      "name": "Write script",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        480,
+        100
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.MEDIA_API_URL }}/jobs",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.MEDIA_API_TOKEN }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 300000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}"
+      }
+    },
+    {
+      "id": "8c4433d6-6ba3-4bd8-99ca-3d1020b6567b",
+      "name": "Timing or voice",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        720,
+        100
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.MEDIA_API_URL }}/jobs/{{ $json.id }}/voice",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.MEDIA_API_TOKEN }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 300000
+        }
+      }
+    },
+    {
+      "id": "37d9aec5-ca35-49d5-8e47-ce0e8809ddb2",
+      "name": "Render video",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        960,
+        100
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.MEDIA_API_URL }}/jobs/{{ $json.id }}/render",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.MEDIA_API_TOKEN }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 300000
+        }
+      }
+    },
+    {
+      "id": "f7e973a7-0826-40fa-812c-7ee3903a8569",
+      "name": "Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        100
+      ],
+      "parameters": {
+        "jsCode": "const job = $json;\nreturn [{ json: {\n  job_id: job.id,\n  title: job.script.title,\n  duration: job.duration,\n  video: job.urls.video,\n  subtitles: job.urls.subtitles,\n  thumbnail: job.urls.thumbnail,\n  hashtags: job.script.hashtags,\n  providers: Object.fromEntries(Object.entries(job.steps).map(([k, v]) => [k, v.provider])),\n} }];"
+      }
+    },
+    {
+      "id": "11da9d77-c177-4fd0-b571-10bb5e293071",
+      "name": "Download video",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1440,
+        100
+      ],
+      "disabled": true,
+      "parameters": {
+        "url": "={{ $env.MEDIA_API_URL }}/files/{{ $json.job_id }}/video.mp4",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "b21fd343-d865-4aef-8efd-0ce0d3d1f4c1",
+      "name": "Send to Telegram",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1680,
+        100
+      ],
+      "disabled": true,
+      "parameters": {
+        "operation": "sendVideo",
+        "chatId": "={{ $env.TELEGRAM_CHAT_ID }}",
+        "binaryData": true,
+        "additionalFields": {
+          "caption": "={{ $('Result').item.json.title }}\n{{ $('Result').item.json.hashtags.join(' ') }}"
+        }
+      }
+    },
+    {
+      "id": "6a2662d1-d8a5-4c48-900a-99b5d1b11e6c",
+      "name": "How it works",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        440,
+        -260
+      ],
+      "parameters": {
+        "width": 560,
+        "height": 300,
+        "content": "## AI Video Pipeline\n1. **Webhook** (`POST /webhook/make-video`) or **Form** starts the run\n2. **Write script**: Claude, OpenAI or demo template (media-api validates the JSON)\n3. **Timing or voice**: silent text video by default (time to read each scene), or a voice-over with ElevenLabs or OpenAI TTS\n4. **Render video**: slides + ffmpeg, subtitles, thumbnail\n\nTo publish to Telegram: add Telegram credentials, set `TELEGRAM_CHAT_ID` and enable the two grey nodes. Disabled nodes pass the result through, so the webhook answer stays the same."
+      }
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Build request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Form": {
+      "main": [
+        [
+          {
+            "node": "Build request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build request": {
+      "main": [
+        [
+          {
+            "node": "Write script",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write script": {
+      "main": [
+        [
+          {
+            "node": "Timing or voice",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Timing or voice": {
+      "main": [
+        [
+          {
+            "node": "Render video",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Render video": {
+      "main": [
+        [
+          {
+            "node": "Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download video": {
+      "main": [
+        [
+          {
+            "node": "Send to Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Result": {
+      "main": [
+        [
+          {
+            "node": "Download video",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "active": false
+}
